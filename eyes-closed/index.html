@@ -414,7 +414,7 @@ $('timer').onchange=e=>{left=e.target.value*60;fade=1;level();$('clock').hidden=
 $('full').onclick=()=>{const d=document;if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen?.().catch(()=>$('full').textContent='전체 화면 불가')};
 
 /* 누적 방문자: GoatCounter 코드를 아래에 적고, 내 서버에 올리면 오른쪽 위에 표시된다 */
-const GOAT_CODE='';
+const GOAT_CODE='newpy15';
 if(GOAT_CODE){
   const base=`https://${GOAT_CODE}.goatcounter.com`,sc=document.createElement('script');
   sc.async=true;sc.src='https://gc.zgo.at/count.js';sc.dataset.goatcounter=base+'/count';document.body.appendChild(sc);
