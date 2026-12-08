@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>눈을 감으면 · 전기 명상</title>
+<meta name="claude:search" content="검은 화면 위로 하늘색 전기가 흐르는 명상 페이지. 신경망, 네모 조각, 번개 가지 같은 장면이 매번 다르게 이어지고 배경음악과 타이머를 함께 쓴다. 앰비언트 비주얼라이저.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--sky:#8fd8ff;--dim:#5d7d92;--line:rgba(143,216,255,.22)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#000;color:#cfeaff;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;color-scheme:dark}
+button,select{font:inherit;color:inherit;background:rgba(0,0,0,.55);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;min-height:38px}
+button:hover,select:hover{border-color:var(--sky)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+button[aria-pressed="true"]{background:rgba(143,216,255,.18);border-color:var(--sky)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>#stage{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;display:block}</style>
+<canvas id="stage" aria-label="하늘색 전기가 흐르는 화면"></canvas>
+
+<style>
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px;background:radial-gradient(circle,rgba(0,0,0,.88) 0,rgba(0,0,0,.55) 70%);transition:opacity 1.6s;z-index:3}
+#intro.gone{opacity:0;pointer-events:none}
+#intro h1{font-weight:200;font-size:clamp(28px,6vw,52px);letter-spacing:.12em}
+#intro p{color:var(--dim);line-height:1.9;font-size:15px}
+#start{margin-top:14px;padding:12px 34px;border-color:var(--sky);letter-spacing:.1em}
+</style>
+<section id="intro">
+  <h1>눈을 감으면</h1>
+  <p>어둠 속에서 떠오르는 것을 가만히 따라가 보세요.<br>잠시 보다가 눈을 감고, 이어지는 모양을 상상해도 좋아요.</p>
+  <button id="start">눈 감기</button>
+  <p style="font-size:12px">소리가 함께 나와요 · 빛에 민감하다면 주의해 주세요</p>
+</section>
+
+<style>
+#name{position:fixed;left:0;right:0;top:calc(22px + env(safe-area-inset-top));text-align:center;letter-spacing:.4em;font-weight:200;color:var(--dim);transition:opacity 2s;pointer-events:none}
+#visits{position:fixed;right:18px;top:calc(16px + env(safe-area-inset-top));font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px;z-index:4}
+#clock{position:fixed;right:18px;top:calc(40px + env(safe-area-inset-top));font-variant-numeric:tabular-nums;color:var(--dim);font-size:13px;transition:opacity 1s}
+#bar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;width:min(920px,96vw);font-size:13px;transition:opacity 1s;z-index:2}
+#bar label{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#bar input[type=range]{width:90px;accent-color:#8fd8ff}
+.idle #bar,.idle #clock{opacity:0;pointer-events:none}
+.idle{cursor:none}
+#breath{position:fixed;left:50%;top:50%;width:150px;height:150px;margin:-75px;border-radius:50%;border:1px solid rgba(143,216,255,.45);display:flex;align-items:center;justify-content:center;font-weight:200;letter-spacing:.2em;pointer-events:none}
+</style>
+<div id="name" aria-live="polite"></div>
+<div id="visits" hidden></div>
+<div id="clock" hidden></div>
+<div id="breath" hidden><span></span></div>
+<nav id="bar" hidden>
+  <select id="scene" aria-label="장면"><option value="auto">자동으로 흐르기</option></select>
+  <button id="next">다음 장면</button>
+  <button id="mute" aria-pressed="true">BGM</button>
+  <label>음량<input id="vol" type="range" min="0" max="100" value="60"></label>
+  <button id="breathSnd" aria-pressed="true">파도 소리</button>
+  <label>파도 크기<input id="bvol" type="range" min="0" max="100" value="60"></label>
+  <button id="pick">내 음악 넣기</button><input id="file" type="file" accept="audio/*" hidden>
+  <label>밝기<input id="bright" type="range" min="20" max="100" value="75"></label>
+  <label>속도<input id="speed" type="range" min="30" max="180" value="100"></label>
+  <button id="bolt" aria-pressed="true">번개</button>
+  <button id="br" aria-pressed="false">호흡 안내</button>
+  <select id="timer" aria-label="타이머"><option value="0">시간 제한 없음</option><option value="3">3분</option><option value="5">5분</option><option value="10">10분</option><option value="20">20분</option></select>
+  <button id="full">전체 화면</button>
+</nav>
+
+<script>
+const $=id=>document.getElementById(id);
+const stage=$('stage'),sx=stage.getContext('2d');
+let W=0,H=0,DPR=1;
+const TAU=Math.PI*2,rand=(a,b)=>a+Math.random()*(b-a),ri=(a,b)=>Math.floor(rand(a,b+1)),one=a=>a[ri(0,a.length-1)];
+const sky=(a,l=72)=>`hsla(200,100%,${l}%,${a})`;
+
+const dot=document.createElement('canvas');dot.width=dot.height=64;
+{const g=dot.getContext('2d'),r=g.createRadialGradient(32,32,0,32,32,32);
+r.addColorStop(0,'rgba(235,250,255,1)');r.addColorStop(.18,'rgba(130,215,255,.75)');r.addColorStop(1,'rgba(40,140,255,0)');
+g.fillStyle=r;g.fillRect(0,0,64,64);}
+function glow(c,x,y,r,a=1){r*=.6;c.globalAlpha=Math.max(0,Math.min(1,a*.45));c.drawImage(dot,x-r,y-r,r*2,r*2);c.globalAlpha=1}
+/* 선분을 잘게 꺾어 번개 결을 만든다. 천천히 일렁이므로 번쩍이지 않는다 */
+function jag(pts,seed,amp){
+  const out=[pts[0]];
+  for(let i=1;i<pts.length;i++){
+    const[x0,y0]=pts[i-1],[x1,y1]=pts[i],dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy),n=Math.min(12,L/7|0);
+    for(let j=1;j<n;j++){const u=j/n,x=x0+dx*u,y=y0+dy*u;
+      const o=(Math.sin(x*.19+y*.13+time*3+seed)+Math.sin(x*.07-y*.23-time*2.1+seed*2))*amp*Math.sin(u*Math.PI);
+      out.push([x-dy/L*o,y+dx/L*o])}
+    out.push(pts[i]);
+  }
+  return out;
+}
+function line(c,pts){c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.stroke()}
+function path(c,pts,a,w=1){
+  const main=jag(pts,0,2.2);
+  c.strokeStyle=sky(a*.045,60);c.lineWidth=w*9;line(c,main);
+  c.strokeStyle=sky(a*.13,66);c.lineWidth=w*3.2;line(c,main);
+  c.strokeStyle=sky(a*.85,82);c.lineWidth=w*.6;line(c,main);
+  c.strokeStyle=sky(a*.25,74);c.lineWidth=w*.45;line(c,jag(pts,4,5));
+}
+/* 두 점 사이의 부드럽게 일렁이는 전기선 */
+function wire(a,b,t,seed,amp,n=14){
+  const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L,out=[];
+  for(let i=0;i<=n;i++){
+    const u=i/n,e=Math.sin(u*Math.PI);
+    const o=(Math.sin(u*9+t*1.7+seed)+.6*Math.sin(u*23-t*2.3+seed*2)+.3*Math.sin(u*51+t*3.1+seed*3))*amp*e;
+    out.push([a[0]+dx*u+nx*o,a[1]+dy*u+ny*o]);
+  }
+  return out;
+}
+const along=(pts,u)=>{const f=Math.max(0,Math.min(.9999,u))*(pts.length-1),i=f|0,k=f-i;return[pts[i][0]+(pts[i+1][0]-pts[i][0])*k,pts[i][1]+(pts[i+1][1]-pts[i][1])*k]};
+
+function sweep(c,pts,head,len,a,w,loop){
+  for(let k=0;k<6;k++){const seg=[];
+    for(let q=0;q<=4;q++){let u=head-len+len*(k+q/4)/6;
+      if(loop)u=((u%1)+1)%1;else if(u<0||u>1)continue;
+      if(seg.length&&u<seg.u){if(seg.length>1)path(c,seg,a*Math.pow((k+1)/6,1.6),w);seg.length=0}
+      seg.push(along(pts,u));seg.u=u}
+    if(seg.length>1)path(c,seg,a*Math.pow((k+1)/6,1.6),w)}
+  if(loop||(head>=0&&head<=1)){const h=along(pts,loop?((head%1)+1)%1:head);glow(c,h[0],h[1],8,a)}
+}
+/* 제각각의 속도 + 빨라졌다 느려지는 흔들림 */
+const pace=()=>Math.random()<.15?rand(1.8,3.2):rand(.25,1.4);
+const vary=(t,sp,p)=>t*sp+Math.sin(t*(.4+sp*2)+p)*.12+Math.sin(t*.17+p*3)*.2;
+const SCENES={
+vortex:{name:'점 속으로',trail:1,make(){
+  const cx=W/2,cy=H/2,M=Math.hypot(W,H)*.56,turn=one([-1,1])*rand(.5,1.1);
+  /* 바깥에서 나타나 가운데 점 하나로 끝없이 들어간다. 안으로 갈수록 작아져 깊이가 생긴다 */
+  const birth=r=>({a:rand(0,TAU),r,line:Math.random()<.55,len:rand(.12,.5),v:pace(),s:rand(0,99)});
+  const list=Array.from({length:Math.min(230,Math.max(120,W*H/4200|0))},()=>birth(M*Math.pow(Math.random(),.8)+6));
+  const at=(q,r)=>{const A=q.a+turn*Math.pow(1-Math.min(1,r/M),2.2)*2;return[cx+Math.cos(A)*r,cy+Math.sin(A)*r]};
+  return(c,t,dt)=>{
+    const pull=.42+.16*Math.sin(t*.31)+.08*Math.sin(t*.83);
+    list.forEach((q,i)=>{
+      q.r*=Math.exp(-pull*(.55+q.v*.5)*dt);q.r-=7*dt;
+      if(q.r<5){list[i]=birth(M*rand(.75,1.15));return}
+      const near=Math.min(1,q.r/M),al=Math.min(1,(M*1.15-q.r)/(M*.3))*Math.min(1,.4+near*2)*Math.min(1,(q.r-5)/20);
+      if(al<=.02)return;
+      const h=at(q,q.r);
+      if(q.line){const tail=q.r*(1+q.len),pts=[];
+        for(let k=0;k<=7;k++)pts.push(at(q,tail+(q.r-tail)*k/7));
+        for(let k=0;k<3;k++)path(c,pts.slice(k*2,k===2?8:k*2+3),al*(k+1)/3*.8,.35+near*1.3);
+      }
+      glow(c,h[0],h[1],2+near*9,al);
+    });
+    /* 도착점 */
+    const beat=1+Math.sin(t*1.2)*.18;
+    glow(c,cx,cy,22*beat,.5);glow(c,cx,cy,7*beat,1);
+    c.fillStyle=sky(.9,90);c.beginPath();c.arc(cx,cy,2.2,0,TAU);c.fill();
+  }}},
+
+neuron:{name:'신경망',trail:1,make(){
+  const N=Math.min(90,Math.max(35,W*H/14000|0)),nodes=[],edges=[],pulses=[];
+  const cols=Math.max(3,Math.round(Math.sqrt(N*W/H))),rows=Math.ceil(N/cols);
+  for(let i=0;i<N;i++)nodes.push({x:((i%cols)+rand(0,1))*W/cols,y:(Math.floor(i/cols)+rand(0,1))*H/rows,p:rand(0,TAU),f:0});
+  nodes.forEach((n,i)=>nodes.map((m,j)=>[Math.hypot(n.x-m.x,n.y-m.y),j]).sort((a,b)=>a[0]-b[0]).slice(1,ri(3,5)).forEach(([,j])=>{
+    if(!edges.some(e=>(e.a===i&&e.b===j)||(e.a===j&&e.b===i)))edges.push({a:i,b:j,s:rand(0,99)})}));
+  const pos=(n,t)=>[n.x+Math.sin(t*.21+n.p)*14,n.y+Math.cos(t*.17+n.p)*14];
+  const fire=(i,from)=>{edges.forEach(e=>{if(pulses.length<70&&(e.a===i||e.b===i)){const to=e.a===i?e.b:e.a;if(to!==from&&Math.random()<.55)pulses.push({e,from:i,to,u:0,v:.55*pace(),q:rand(0,9)})}})};
+  let wait=0;
+  return(c,t,dt)=>{
+    wait-=dt;if(wait<0||!pulses.length){const i=ri(0,N-1);nodes[i].f=1;fire(i,-1);wait=rand(.5,1.8)}
+    const lines=new Map();
+    edges.forEach(e=>lines.set(e,wire(pos(nodes[e.a],t),pos(nodes[e.b],t),t*.6,e.s,6,10)));
+    for(let k=pulses.length-1;k>=0;k--){const p=pulses[k];p.u+=dt*p.v*(1+.7*Math.sin(time*2.3+p.q));
+      const l=lines.get(p.e),line_=p.e.a!==p.from?l.slice().reverse():l;
+      sweep(c,line_,p.u,.6,.9,1.1);
+      if(p.u>=1&&!p.done){p.done=true;if(nodes[p.to].f<.3){nodes[p.to].f=1;fire(p.to,p.from)}}
+      if(p.u>=1.6)pulses.splice(k,1)}
+    nodes.forEach(n=>{n.f*=Math.exp(-dt*1.6);const[x,y]=pos(n,t);glow(c,x,y,4+n.f*12,.12+n.f*.6)});
+  }}},
+
+squares:{name:'네모 조각',trail:1,make(){
+  const s=Math.max(42,Math.min(W,H)/ri(7,12)),cells=[],tilt=one([0,0,Math.PI/4,rand(-.4,.4)]),R=Math.hypot(W,H)/2+s;
+  for(let x=-R;x<R;x+=s)for(let y=-R;y<R;y+=s)if(Math.random()<.62)cells.push({x,y,k:rand(.25,.9),p:rand(0,TAU),d:Math.hypot(x,y),sp:.4*pace()*one([-1,1,1])});
+  return(c,t)=>{
+    c.save();c.translate(W/2,H/2);c.rotate(tilt+Math.sin(t*.04)*.12);
+    cells.forEach(q=>{
+      const w=Math.pow(.5+.5*Math.sin(q.d*.018-t*.9+Math.sin(q.p+t*.2)),4),m=s*q.k*(.55+.45*w);
+      c.save();c.translate(q.x+Math.sin(t*.3+q.p)*s*.18,q.y+Math.cos(t*.23+q.p)*s*.18);c.rotate(Math.sin(t*.15+q.p)*.5);
+      if(w>.06)sweep(c,[[-m/2,-m/2],[m/2,-m/2],[m/2,m/2],[-m/2,m/2],[-m/2,-m/2]],vary(t,q.sp,q.p),.55,w,1,true);
+      c.restore()});
+    c.restore();
+  }}},
+
+branch:{name:'번개 가지',trail:.13,make(){
+  let tips=[],wait=0;
+  const spawn=()=>{const x=rand(0,W),y=rand(0,H),n=ri(4,8);
+    for(let i=0;i<n;i++)tips.push({x,y,a:i/n*TAU+rand(-.3,.3),life:rand(2,4.5),w:1.5,sp:pace()})};
+  for(let i=0;i<6;i++)spawn();
+  return(c,t,dt)=>{
+    wait-=dt;if(wait<0&&tips.length<150){spawn();wait=rand(.4,1.6)}
+    const born=[];
+    tips.forEach(p=>{const x=p.x,y=p.y;p.a+=rand(-.45,.45);const v=95*p.sp*(1+.6*Math.sin(t*3+p.life*4))*dt;p.x+=Math.cos(p.a)*v;p.y+=Math.sin(p.a)*v;p.life-=dt;
+      path(c,[[x,y],[p.x,p.y]],Math.min(.8,p.life*.4),p.w);glow(c,p.x,p.y,6,.5);
+      if(Math.random()<dt*.9&&tips.length+born.length<180)born.push({x:p.x,y:p.y,a:p.a+one([-1,1])*rand(.5,1.1),life:p.life*.7,w:Math.max(.5,p.w*.7),sp:pace()})});
+    tips=tips.filter(p=>p.life>0).concat(born);
+  }}},
+
+flow:{name:'전류의 강',trail:.18,make(){
+  const N=Math.min(520,W*H/2200|0),k=rand(.0025,.006),ph=rand(0,9),ps=[];
+  const born=()=>({x:rand(0,W),y:rand(0,H),l:rand(2,9),sp:pace()});
+  for(let i=0;i<N;i++)ps.push(born());
+  return(c,t,dt)=>{
+    c.beginPath();
+    ps.forEach((p,i)=>{
+      const a=(Math.sin(p.x*k+ph+t*.07)+Math.cos(p.y*k*1.3-t*.05)+Math.sin((p.x+p.y)*k*.6+ph))*1.7;
+      c.moveTo(p.x,p.y);p.x+=Math.cos(a)*55*p.sp*dt;p.y+=Math.sin(a)*55*p.sp*dt;c.lineTo(p.x,p.y);p.l-=dt;
+      if(p.l<0||p.x<0||p.y<0||p.x>W||p.y>H)Object.assign(p,born());
+      else if(i%14===0)glow(c,p.x,p.y,7,.7)});
+    c.strokeStyle=sky(.32,82);c.lineWidth=.7;c.stroke();
+  }}},
+
+ripple:{name:'파문',trail:1,make(){
+  const sides=one([3,4,6,8,64,64]),n=ri(12,17),R=Math.hypot(W,H)*.54,twist=rand(-.5,.5),seed=rand(0,99);
+  const sp=Array.from({length:n},()=>.09*pace()*one([-1,1]));
+  return(c,t)=>{
+    for(let i=0;i<n;i++){
+      const u=((i/n+t*.025)%1),r=u*R+8,a=Math.sin(u*Math.PI),rot=t*.05*(i%2?1:-1)+u*twist*4;
+      const pts=[];const S=sides>8?1:Math.ceil(48/sides);
+      const v=j=>[W/2+Math.cos(j/sides*TAU+rot)*r,H/2+Math.sin(j/sides*TAU+rot)*r];
+      for(let j=0;j<sides;j++){const l=wire(v(j),v(j+1),t,seed+i+j*(sides>8?0:1),sides>8?r*.012:4+r*.012,S);pts.push(...(j?l.slice(1):l))}
+      const head=vary(t,sp[i],i*2.1)+i*.37;sweep(c,pts,head,.24,a*.85,1,true);sweep(c,pts,head+.5,.24,a*.85,1,true);
+    }
+    glow(c,W/2,H/2,20+Math.sin(t*.8)*6,.4);
+  }}},
+
+circuit:{name:'회로',trail:.13,make(){
+  const g=Math.max(24,Math.min(W,H)/22),D=[[1,0],[0,1],[-1,0],[0,-1]];
+  const born=()=>({x:Math.round(rand(0,W)/g)*g,y:Math.round(rand(0,H)/g)*g,d:ri(0,3),p:0,l:rand(4,14),sp:pace()});
+  const ps=Array.from({length:Math.min(46,W*H/16000|0)},born);
+  return(c,t,dt)=>{
+    ps.forEach(p=>{const x=p.x,y=p.y,v=g*1.7*p.sp*dt;p.p+=v;p.l-=dt;
+      const over=p.p>=g,step=over?v-(p.p-g):v;
+      p.x+=D[p.d][0]*step;p.y+=D[p.d][1]*step;
+      path(c,[[x,y],[p.x,p.y]],.6,1);glow(c,p.x,p.y,6,.55);
+      if(over){p.p=0;p.x=Math.round(p.x/g)*g;p.y=Math.round(p.y/g)*g;
+        if(Math.random()<.4){p.d=(p.d+one([1,3]))%4;glow(c,p.x,p.y,13,.8)}}
+      if(p.l<0||p.x<0||p.y<0||p.x>W||p.y>H)Object.assign(p,born())});
+  }}},
+
+orbit:{name:'뇌의 궤적',trail:1,make(){
+  const n=ri(24,34),R=Math.min(W,H)*.4;
+  const arcs=Array.from({length:n},(_,i)=>({s:rand(0,99),a:rand(0,TAU),b:rand(.8,2.4),r:rand(.35,1),sp:.24*pace()}));
+  return(c,t)=>{
+    arcs.forEach((q,i)=>{
+      const side=i%2?1:-1,a=q.a+t*.04*side,b=a+q.b+Math.sin(t*.1+q.s)*.5;
+      const P=an=>[W/2+side*W*.18+Math.cos(an)*W*.32*q.r,H/2+Math.sin(an)*H*.49*q.r];
+      const l=wire(P(a),P(b),t*.7,q.s,R*.07,26);sweep(c,l,((vary(t,q.sp,q.s)+q.s)%1.6+1.6)%1.6,.55,.85,1)});
+    sweep(c,wire([W/2,0],[W/2,H],t,3,16,30),(t*.22)%1.6,.55,.7,1);
+  }}}
+};
+
+/* 장면 전환 */
+const keys=Object.keys(SCENES);
+let layers=[],age=0,hold=40,last=performance.now(),time=0,running=false;
+function layer(key){
+  const cv=document.createElement('canvas');cv.width=stage.width;cv.height=stage.height;
+  const c=cv.getContext('2d');c.setTransform(DPR,0,0,DPR,0,0);c.lineCap='butt';c.lineJoin='round';
+  return{key,cv,c,draw:SCENES[key].make(),a:0};
+}
+function go(key){
+  if(!key){const cur=layers.length?layers[layers.length-1].key:'';key=one(keys.filter(k=>k!==cur))}
+  layers.push(layer(key));if(layers.length>2)layers.shift();
+  age=0;hold=rand(20,70);
+  if(running){const n=$('name');n.textContent=SCENES[key].name;n.style.opacity=1;clearTimeout(n.t);n.t=setTimeout(()=>n.style.opacity=0,3500)}
+}
+function resize(){
+  DPR=Math.min(1.5,devicePixelRatio||1);W=innerWidth;H=innerHeight;
+  stage.width=W*DPR|0;stage.height=H*DPR|0;
+  const key=layers.length?layers[layers.length-1].key:'vortex';layers=[];go(key);layers[0].a=1;
+}
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(resize,200)});
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+if(calm)$('speed').value=40;
+let bolts=[],boltWait=rand(3,8),boltOn=!calm;
+function makeBolt(){
+  const lines=[];
+  const grow=(a,b,rough,depth,w,al,from)=>{
+    let pts=[a,b],off=rough;
+    for(let k=0;k<6;k++){const out=[pts[0]];
+      for(let i=1;i<pts.length;i++){const m=pts[i-1],n=pts[i];out.push([(m[0]+n[0])/2+rand(-off,off),(m[1]+n[1])/2+rand(-off,off)*.35],n)}
+      pts=out;off*=.55}
+    lines.push({pts,w,al,from});
+    if(depth>0)for(let i=0,n=ri(1,3);i<n;i++){const j=ri(8,pts.length-9),s=pts[j],len=rand(.1,.3)*H;
+      grow(s,[s[0]+rand(-1,1)*len,s[1]+rand(.3,1)*len],len*.18,depth-1,w*.65,al*.6,from+(1-from)*j/pts.length)}
+  };
+  const x=rand(W*.05,W*.95);
+  grow([x,-10],[x+rand(-.3,.3)*W,rand(.6,1.08)*H],Math.min(W,H)*.09,2,rand(.8,1.5),rand(.65,1),0);
+  bolts.push({lines,age:0,fall:rand(.12,.35),stay:rand(.35,.9)});
+}
+function strikes(dt){
+  if(!running)return;
+  if(boltOn&&layers[layers.length-1].key!=='vortex'&&(boltWait-=dt)<0){makeBolt();boltWait=Math.random()<.2?rand(.15,.6):rand(3,18)}
+  sx.save();sx.setTransform(DPR,0,0,DPR,0,0);sx.globalCompositeOperation='lighter';sx.lineCap='butt';sx.lineJoin='round';
+  sx.globalAlpha=$('bright').value/100;
+  bolts.forEach(b=>{b.age+=dt;const reach=Math.min(1,b.age/b.fall),fade=Math.max(0,1-Math.max(0,b.age-b.fall)/b.stay);
+    b.lines.forEach(l=>{const span=(reach-l.from)/Math.max(.01,1-l.from);if(span<=0)return;
+      const pts=l.pts.slice(0,Math.max(2,Math.ceil(Math.min(1,span)*l.pts.length)));
+      path(sx,pts,l.al*fade*fade,l.w)});
+    if(reach<1){const h=along(b.lines[0].pts,reach);glow(sx,h[0],h[1],16,.8)}});
+  sx.restore();
+  bolts=bolts.filter(b=>b.age<b.fall+b.stay);
+}
+function frame(now){
+  const real=Math.min(.05,(now-last)/1000);last=now;
+  const dt=real*$('speed').value/100;time+=dt;age+=real;
+  if($('scene').value==='auto'&&age>hold)go();
+  sx.globalCompositeOperation='source-over';sx.fillStyle='#000';sx.fillRect(0,0,stage.width,stage.height);
+  const top=layers[layers.length-1];
+  layers.forEach(l=>{
+    l.a=l===top?Math.min(1,l.a+real/5):Math.max(0,l.a-real/5);
+    const c=l.c;c.globalCompositeOperation='destination-out';
+    l.f=1-(1-(l.f||0))*Math.pow(1-SCENES[l.key].trail,Math.max(.3,dt*60));
+    if(l.f>=.25){c.fillStyle=`rgba(0,0,0,${l.f})`;c.fillRect(0,0,W,H);l.f=0}
+    c.globalCompositeOperation='lighter';l.draw(c,time,dt);
+    sx.globalCompositeOperation='lighter';sx.globalAlpha=l.a*$('bright').value/100;sx.drawImage(l.cv,0,0);sx.globalAlpha=1;
+  });
+  layers=layers.filter(l=>l===top||l.a>0);
+  strikes(real);tick(real);requestAnimationFrame(frame);
+}
+
+/* 배경음악: 브라우저에서 직접 만들어 내는 앰비언트 */
+let ac,master,wet,own,muted=false,fade=1,bellT;
+function initAudio(){
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  ac=new AC();master=ac.createGain();master.gain.value=0;master.connect(ac.destination);
+  const verb=ac.createConvolver(),len=ac.sampleRate*5,ir=ac.createBuffer(2,len,ac.sampleRate);
+  for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3)}
+  verb.buffer=ir;wet=ac.createGain();wet.gain.value=.5;wet.connect(verb);verb.connect(master);
+  [[110,.11],[164.81,.07],[220.6,.05],[246.94,.03],[329.63,.02],[55,.1]].forEach(([f,v],i)=>{
+    [-1,1].forEach(s=>{const o=ac.createOscillator(),g=ac.createGain(),lfo=ac.createOscillator(),lg=ac.createGain();
+      o.frequency.value=f+s*(.15+i*.07);g.gain.value=v*.5;lfo.frequency.value=rand(.02,.09);lg.gain.value=v*.35;
+      lfo.connect(lg);lg.connect(g.gain);o.connect(g);g.connect(master);g.connect(wet);o.start();lfo.start()})});
+  const nb=ac.createBuffer(1,ac.sampleRate*8,ac.sampleRate),d=nb.getChannelData(0);let v=0;
+  for(let i=0;i<d.length;i++){v=(v+.02*(Math.random()*2-1))/1.02;d[i]=v*3}
+  const src=ac.createBufferSource(),lp=ac.createBiquadFilter(),ng=ac.createGain(),w=ac.createOscillator(),wg=ac.createGain();
+  src.buffer=nb;src.loop=true;lp.type='lowpass';lp.frequency.value=420;ng.gain.value=.09;w.frequency.value=.08;wg.gain.value=.06;
+  w.connect(wg);wg.connect(ng.gain);src.connect(lp);lp.connect(ng);ng.connect(master);src.start();w.start();
+  bell();
+}
+/* 파도 호흡: 4초 밀려오고(들숨) 6초 빠져나간다(날숨). 오디오 시계에 맞춰 미리 예약 */
+let breathOut,breathOn=true,t0=0,nextCycle=0;
+function initBreath(){
+  const noise=(sec,k)=>{const buf=ac.createBuffer(2,ac.sampleRate*sec,ac.sampleRate);
+    for(let ch=0;ch<2;ch++){const d=buf.getChannelData(ch);let v=0;
+      for(let i=0;i<d.length;i++){v=(v+k*(Math.random()*2-1))/(1+k);d[i]=v*(k<.1?3.5:1.6)}}
+    const src=ac.createBufferSource();src.buffer=buf;src.loop=true;src.start();return src};
+  breathOut=ac.createGain();breathOut.gain.value=0;breathOut.connect(ac.destination);
+  const layer=(src,type,freq)=>{const f=ac.createBiquadFilter(),g=ac.createGain();
+    f.type=type;f.frequency.value=freq;f.Q.value=.3;g.gain.value=0;src.connect(f);f.connect(g);g.connect(breathOut);return{f,g}};
+  const body=layer(noise(11,.04),'lowpass',350);   /* 깊은 물소리 */
+  const foam=layer(noise(7,.5),'lowpass',2600);    /* 부서지는 거품 */
+  t0=nextCycle=ac.currentTime+.5;
+  const ease=u=>(1-Math.cos(Math.PI*Math.max(0,Math.min(1,u))))/2;
+  const swell=x=>x<4?ease(x/4):1-ease((x-4)/6);            /* x: 0~10초 */
+  const crest=x=>x<2?0:x<4.5?ease((x-2)/2.5):Math.pow(1-ease((x-4.5)/5),1.5);
+  const curve=fn=>Float32Array.from({length:201},(_,i)=>fn(i/20));
+  const bodyG=curve(x=>.07+.3*swell(x)),bodyF=curve(x=>260+700*swell(x));
+  const foamG=curve(x=>.004+.05*crest(x));
+  const schedule=()=>{while(nextCycle<ac.currentTime+25){const a=nextCycle;
+    body.g.gain.setValueCurveAtTime(bodyG,a,9.99);body.f.frequency.setValueCurveAtTime(bodyF,a,9.99);
+    foam.g.gain.setValueCurveAtTime(foamG,a,9.99);nextCycle+=10}};
+  schedule();setInterval(schedule,2000);
+}
+function bell(){
+  if(ac&&!own&&!muted&&ac.state==='running'){
+    const f=one([440,493.88,554.37,659.25,739.99,880])*one([.5,1]),now=ac.currentTime;
+    [[1,.07],[2.76,.022],[5.4,.008]].forEach(([m,a])=>{const o=ac.createOscillator(),g=ac.createGain();
+      o.frequency.value=f*m;g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(a,now+.08);
+      g.gain.exponentialRampToValueAtTime(.0001,now+7/Math.sqrt(m));o.connect(g);g.connect(wet);g.connect(master);o.start(now);o.stop(now+8)});
+  }
+  bellT=setTimeout(bell,rand(6000,15000));
+}
+function level(sec=.4){
+  const v=muted?0:$('vol').value/100*fade;
+  if(master)master.gain.setTargetAtTime(own?0:v,ac.currentTime,sec);
+  if(breathOut)breathOut.gain.setTargetAtTime(breathOn?$('bvol').value/100*fade:0,ac.currentTime,sec);
+  if(own)own.volume=Math.max(0,Math.min(1,v));
+}
+
+/* 타이머, 호흡, 조작 */
+let left=0,bt=0;
+function tick(dt){
+  if(left>0){left-=dt;
+    if(left<20){const f=Math.max(0,left/20);if(Math.abs(f-fade)>.02||left<=0){fade=f;level()}}
+    const s=Math.max(0,Math.ceil(left));$('clock').textContent=(s/60|0)+':'+String(s%60).padStart(2,'0');
+    if(left<=0){$('clock').textContent='마쳤어요 · 천천히 눈을 뜨세요';document.body.classList.remove('idle')}}
+  const b=$('breath');
+  if(!b.hidden){bt+=dt;const p=ac&&ac.state==='running'?(((ac.currentTime-t0)%10)+10)%10:bt%10,inhale=p<4,u=inhale?p/4:1-(p-4)/6,e=(1-Math.cos(u*Math.PI))/2;
+    b.style.transform=`scale(${.7+e*.9})`;const s=b.firstElementChild;const w=inhale?'들숨':'날숨';if(s.textContent!==w)s.textContent=w}
+}
+let idleT;
+function wake(){document.body.classList.remove('idle');clearTimeout(idleT);
+  if(running)idleT=setTimeout(()=>{const a=document.activeElement;if(!a||!a.matches('select,:focus-visible'))document.body.classList.add('idle')},4000)}
+['pointermove','pointerdown','keydown'].forEach(e=>addEventListener(e,wake));
+keys.forEach(k=>$('scene').add(new Option(SCENES[k].name,k)));
+$('start').onclick=()=>{running=true;$('intro').classList.add('gone');$('intro').inert=true;$('bar').hidden=false;
+  try{initAudio();if(ac){initBreath();ac.resume()}level(1)}catch(e){}go('vortex');wake()};
+$('scene').onchange=e=>{e.target.value==='auto'?go():go(e.target.value);e.target.blur();wake()};
+$('next').onclick=()=>{go();if($('scene').value!=='auto')$('scene').value=layers[layers.length-1].key};
+$('mute').onclick=()=>{muted=!muted;$('mute').setAttribute('aria-pressed',!muted);level();if(own)muted?own.pause():own.play().catch(()=>{})};
+$('vol').oninput=$('bvol').oninput=()=>level(.05);
+$('breathSnd').onclick=()=>{breathOn=!breathOn;$('breathSnd').setAttribute('aria-pressed',breathOn);level(.2)};
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;
+  if(own){own.pause();URL.revokeObjectURL(own.src)}
+  own=new Audio(URL.createObjectURL(f));own.loop=true;muted=false;$('mute').setAttribute('aria-pressed',true);level();
+  own.play().then(()=>$('pick').textContent='음악 바꾸기').catch(()=>{own=null;level();$('pick').textContent='이 파일은 재생 불가'})};
+$('bolt').setAttribute('aria-pressed',boltOn);
+$('bolt').onclick=()=>{boltOn=!boltOn;$('bolt').setAttribute('aria-pressed',boltOn);if(boltOn)boltWait=.3};
+$('br').onclick=()=>{const b=$('breath');b.hidden=!b.hidden;bt=0;$('br').setAttribute('aria-pressed',!b.hidden)};
+$('timer').onchange=e=>{left=e.target.value*60;fade=1;level();$('clock').hidden=!left;e.target.blur();wake()};
+$('full').onclick=()=>{const d=document;if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen?.().catch(()=>$('full').textContent='전체 화면 불가')};
+
+/* 누적 방문자: GoatCounter 코드를 아래에 적고, 내 서버에 올리면 오른쪽 위에 표시된다 */
+const GOAT_CODE='';
+if(GOAT_CODE){
+  const base=`https://${GOAT_CODE}.goatcounter.com`,sc=document.createElement('script');
+  sc.async=true;sc.src='https://gc.zgo.at/count.js';sc.dataset.goatcounter=base+'/count';document.body.appendChild(sc);
+  const show=()=>fetch(base+'/counter/TOTAL.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+    if(d&&d.count){const v=$('visits');v.textContent='누적 방문자 '+d.count;v.hidden=false}}).catch(()=>{});
+  show();setTimeout(show,5000);
+}
+resize();requestAnimationFrame(t=>{last=t;requestAnimationFrame(frame)});
+</script>
+</body>
+</html>
