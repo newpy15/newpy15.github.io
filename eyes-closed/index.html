@@ -18,7 +18,7 @@ button[aria-pressed="true"]{background:rgba(143,216,255,.18);border-color:var(--
 </style>
 </head>
 <body>
-<style>#stage{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;display:block}</style>
+<style>#stage{touch-action:manipulation;-webkit-tap-highlight-color:transparent;position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;display:block}</style>
 <canvas id="stage" aria-label="하늘색 전기가 흐르는 화면"></canvas>
 
 <style>
@@ -37,12 +37,12 @@ button[aria-pressed="true"]{background:rgba(143,216,255,.18);border-color:var(--
 
 <style>
 #name{position:fixed;left:0;right:0;top:calc(22px + env(safe-area-inset-top));text-align:center;letter-spacing:.4em;font-weight:200;color:var(--dim);transition:opacity 2s;pointer-events:none}
-#visits{position:fixed;right:18px;top:calc(16px + env(safe-area-inset-top));font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px;z-index:4}
+#visits{transition:opacity 1s;position:fixed;right:18px;top:calc(16px + env(safe-area-inset-top));font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px;z-index:4}
 #clock{position:fixed;right:18px;top:calc(40px + env(safe-area-inset-top));font-variant-numeric:tabular-nums;color:var(--dim);font-size:13px;transition:opacity 1s}
 #bar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;width:min(920px,96vw);font-size:13px;transition:opacity 1s;z-index:2}
 #bar label{display:flex;align-items:center;gap:6px;color:var(--dim)}
 #bar input[type=range]{width:90px;accent-color:#8fd8ff}
-.idle #bar,.idle #clock{opacity:0;pointer-events:none}
+.idle #bar,.idle #clock,.idle #visits{opacity:0;pointer-events:none}
 .idle{cursor:none}
 #breath{position:fixed;left:50%;top:50%;width:150px;height:150px;margin:-75px;border-radius:50%;border:1px solid rgba(143,216,255,.45);display:flex;align-items:center;justify-content:center;font-weight:200;letter-spacing:.2em;pointer-events:none}
 </style>
@@ -390,10 +390,19 @@ function tick(dt){
   if(!b.hidden){bt+=dt;const p=ac&&ac.state==='running'?(((ac.currentTime-t0)%10)+10)%10:bt%10,inhale=p<4,u=inhale?p/4:1-(p-4)/6,e=(1-Math.cos(u*Math.PI))/2;
     b.style.transform=`scale(${.7+e*.9})`;const s=b.firstElementChild;const w=inhale?'들숨':'날숨';if(s.textContent!==w)s.textContent=w}
 }
-let idleT;
-function wake(){document.body.classList.remove('idle');clearTimeout(idleT);
+/* 배경을 누르면 UI를 숨기고, 다시 누르면 보여준다. 4초간 조작이 없어도 숨는다 */
+let idleT,closed=false;
+const hideUI=()=>{clearTimeout(idleT);document.activeElement?.blur?.();document.body.classList.add('idle')};
+function wake(){closed=false;document.body.classList.remove('idle');clearTimeout(idleT);
   if(running)idleT=setTimeout(()=>{const a=document.activeElement;if(!a||!a.matches('select,:focus-visible'))document.body.classList.add('idle')},4000)}
-['pointermove','pointerdown','keydown'].forEach(e=>addEventListener(e,wake));
+stage.addEventListener('click',()=>{if(!running)return;
+  if(document.body.classList.contains('idle'))wake();else{closed=true;hideUI()}});
+let mx=0,my=0;
+addEventListener('pointermove',e=>{
+  const moved=Math.hypot(e.clientX-mx,e.clientY-my);mx=e.clientX;my=e.clientY;
+  if(e.pointerType==='mouse'&&!closed&&moved>3)wake()});
+['pointerdown','input'].forEach(n=>$('bar').addEventListener(n,wake));
+addEventListener('keydown',wake);
 keys.forEach(k=>$('scene').add(new Option(SCENES[k].name,k)));
 $('start').onclick=()=>{running=true;$('intro').classList.add('gone');$('intro').inert=true;$('bar').hidden=false;
   try{initAudio();if(ac){initBreath();ac.resume()}level(1)}catch(e){}go('vortex');wake()};
